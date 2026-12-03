@@ -74,30 +74,30 @@ class UserPortal(CustomerPortal):
         }
         return request.render("employee_background.portal_my_records", values)
 
-    @http.route(['/my/details/<int:order>'], type='http', auth="public",
+    @http.route(['/my/details/<int:order>'], type='http', auth="user",
                 website=True)
     def portal_record_page(self, order=None):
         """Method portal_record_page to return the current employee
         verification record"""
-        try:
-            data = request.env['employee.verification'].sudo().browse(order)
-        except AccessError:
-            return request.redirect('/my')
+        data = request.env['employee.verification'].sudo().browse(order)
+        if not data.exists() or data.agency_id.id != request.env.user.partner_id.id:
+            return request.not_found()
         values = {
             'page_name': 'employee_details',
             'records': data
         }
         return request.render("employee_background.portal_record_page", values)
 
-    @http.route('/test/path', type='http', auth="public", website=True,
-                csrf=False)
+    @http.route('/test/path', type='http', auth="user", website=True)
     def portal_order_report(self, **kw):
         """Method portal_order_report is the functionality to process when the
         agency has completed the verification of the employee"""
         employee = request.env['employee.verification'].sudo().browse(
-            int(kw['employee_token']))
-        if kw['description'] or kw.get('attachment', False):
-            if kw['description']:
+            int(kw.get('employee_token', 0)))
+        if not employee.exists() or employee.agency_id.id != request.env.user.partner_id.id:
+            return request.not_found()
+        if kw.get('description') or kw.get('attachment', False):
+            if kw.get('description'):
                 employee.description_by_agency = kw['description']
             if kw.get('attachment', False):
                 attachments = request.env['ir.attachment']
