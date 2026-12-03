@@ -17,7 +17,7 @@
 #############################################################################
 {
     'name': 'Open HRMS Employee Background Verification',
-    'version': '20.0.1.0.0',
+    'version': '20.0.1.0.1',
     'category': 'Human Resources',
     'summary': 'Verify background details and documents of employees.',
     'description': """Manage the employee background verification process with

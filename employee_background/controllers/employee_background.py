@@ -15,6 +15,7 @@
 #    GNU LESSER GENERAL PUBLIC LICENSE (LGPL v3) for more details.
 #
 #############################################################################
+from werkzeug.exceptions import NotFound
 from odoo import fields, http
 from odoo.addons.portal.controllers.portal import CustomerPortal, \
     pager as portal_pager
@@ -54,11 +55,9 @@ class UserPortal(CustomerPortal):
         """Method portal_my_records to return the employee verification records
         assigned for the current agency"""
         partner = request.env.user.partner_id
-        employee_records = request.env['employee.verification'].sudo().search(
-            ['&', ('state', '=', 'assign'), ('agency_id', '=', partner.id)])
+        domain = [('state', '=', 'assign'), ('agency_id', '=', partner.id)]
         verification_count = request.env[
-            'employee.verification'].sudo().search_count(
-            ['&', ('state', '=', 'assign'), ('agency_id', '=', partner.id)])
+            'employee.verification'].sudo().search_count(domain)
         pager = portal_pager(
             url="/my/records",
             url_args={'date_begin': date_begin, 'date_end': date_end,
@@ -66,9 +65,14 @@ class UserPortal(CustomerPortal):
             total=verification_count,
             page=page,
             step=self._items_per_page)
+        employee_records = request.env['employee.verification'].sudo().search(
+            domain,
+            order='id desc',
+            limit=self._items_per_page,
+            offset=pager['offset'])
         values = {
             'date': date_begin,
-            'records': employee_records.sudo(),
+            'records': employee_records,
             'page_name': 'employee',
             'pager': pager,
             'default_url': '/my/records',
@@ -76,15 +80,15 @@ class UserPortal(CustomerPortal):
         }
         return request.render("employee_background.portal_my_records", values)
 
-    @http.route(['/my/details/<int:order>'], type='http', auth="public",
+    @http.route(['/my/details/<int:order>'], type='http', auth="user",
                 website=True)
     def portal_record_page(self, order=None):
         """Method portal_record_page to return the current employee
         verification record"""
-        try:
-            data = request.env['employee.verification'].sudo().browse(order)
-        except AccessError:
-            return request.redirect('/my')
+        data = request.env['employee.verification'].sudo().browse(order)
+        partner = request.env.user.partner_id
+        if not data.exists() or data.agency_id != partner:
+            raise NotFound()
         values = {
             'page_name': 'employee_details',
             'records': data,
@@ -93,13 +97,16 @@ class UserPortal(CustomerPortal):
         return request.render("employee_background.portal_record_page", values)
 
     @http.route(['/my/verification/submit', '/my/records/submit'],
-                type='http', auth="public", website=True, methods=['POST'],
-                csrf=False)
+                type='http', auth="user", website=True, methods=['POST'],
+                csrf=True)
     def portal_order_report(self, **kw):
         """Method portal_order_report to process agency submission when the
         background verification has been completed for the employee candidate."""
         employee = request.env['employee.verification'].sudo().browse(
             int(kw['employee_token']))
+        partner = request.env.user.partner_id
+        if not employee.exists() or employee.agency_id != partner:
+            raise NotFound()
         if kw.get('description') or kw.get('attachment', False):
             if kw.get('description'):
                 employee.description_by_agency = kw['description']
