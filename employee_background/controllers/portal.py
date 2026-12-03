@@ -68,14 +68,15 @@ class CustomerPortal(CustomerPortal):
         }
         return request.render("employee_background.portal_my_records", values)
 
-    @http.route(['/my/details/<int:order>'], type='http', auth="public", website=True)
+    @http.route(['/my/details/<int:order>'], type='http', auth="user", website=True)
     def portal_record_page(self, order=None, access_token=None, **kw):
+        data = request.env['employee.verification'].sudo().browse(order)
+        if not data.exists():
+            return request.not_found()
 
-        try:
-            data = request.env['employee.verification'].sudo().browse(order)
-
-        except AccessError:
-            return request.redirect('/my')
+        # Strictly allow ONLY the agency assigned to this verification, else 404
+        if data.agency.id != request.env.user.partner_id.id:
+            return request.not_found()
 
         values = {
             'page_name': 'employee_details',
@@ -84,12 +85,19 @@ class CustomerPortal(CustomerPortal):
 
         return request.render("employee_background.portal_record_page", values)
 
-    @http.route('/test/path', type='http', auth="public", website=True, csrf=False)
+    @http.route('/test/path', type='http', auth="user", website=True)
     def portal_order_report(self, **kw):
+        employee_id = int(kw.get('employee_token', 0))
+        employee = request.env['employee.verification'].sudo().browse(employee_id)
+        if not employee.exists():
+            return request.not_found()
 
-        employee = request.env['employee.verification'].sudo().browse(kw['employee_token'])
-        if kw['description'] or kw.get('attachment', False):
-            if kw['description']:
+        # Strictly allow ONLY the assigned agency to submit report
+        if employee.agency.id != request.env.user.partner_id.id:
+            return request.not_found()
+
+        if kw.get('description') or kw.get('attachment', False):
+            if kw.get('description'):
                 employee.description_by_agency = kw['description']
             if kw.get('attachment', False):
                 Attachments = request.env['ir.attachment']
@@ -102,7 +110,7 @@ class CustomerPortal(CustomerPortal):
                     'res_name': name,
                     'type': 'binary',
                     'res_model': 'employee.verification',
-                    'res_id': kw['employee_token'],
+                    'res_id': employee.id,
                     'mimetype': 'image/jpeg',
                     'datas': base64.b64encode(attachment),
                 })
